@@ -1,0 +1,404 @@
+{
+  "name": "AI Market Intelligence for Traders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000001",
+      "name": "Daily Morning Trigger 6AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 400]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000002",
+      "name": "Pull Economic Calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter today's high-impact economic events\nconst events = $input.first().json || [];\nconst today = new Date();\nconst todayStr = today.toISOString().split('T')[0];\n\n// Filter for today's events\nconst todaysEvents = (Array.isArray(events) ? events : []).filter(event => {\n  const eventDate = event.date ? event.date.split('T')[0] : '';\n  return eventDate === todayStr;\n});\n\n// Categorize by impact\nconst highImpact = todaysEvents.filter(e => e.impact === 'High' || e.impact === 'high');\nconst mediumImpact = todaysEvents.filter(e => e.impact === 'Medium' || e.impact === 'medium');\n\n// Format events for display\nconst formatEvent = (e) => ({\n  title: e.title || e.event || 'Unknown Event',\n  country: e.country || 'N/A',\n  impact: e.impact || 'N/A',\n  time: e.date || 'TBD',\n  forecast: e.forecast || 'N/A',\n  previous: e.previous || 'N/A',\n  actual: e.actual || 'Pending'\n});\n\nreturn [{\n  json: {\n    date: todayStr,\n    totalEvents: todaysEvents.length,\n    highImpactCount: highImpact.length,\n    mediumImpactCount: mediumImpact.length,\n    highImpactEvents: highImpact.map(formatEvent),\n    mediumImpactEvents: mediumImpact.map(formatEvent),\n    allEvents: todaysEvents.map(formatEvent),\n    hasHighImpact: highImpact.length > 0,\n    tradingPairs: ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY']\n  }\n}];"
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000003",
+      "name": "Filter Todays Events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 400]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "model": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a professional macro-economic analyst specializing in forex and gold (XAUUSD) trading. Analyze today's economic calendar events and provide a trading brief.\n\nDate: {{ $json.date }}\n\nHigh Impact Events:\n{{ JSON.stringify($json.highImpactEvents, null, 2) }}\n\nMedium Impact Events:\n{{ JSON.stringify($json.mediumImpactEvents, null, 2) }}\n\nProvide your analysis as JSON:\n{\n  \"marketBias\": \"BULLISH_USD\" | \"BEARISH_USD\" | \"NEUTRAL\" | \"HIGH_VOLATILITY\",\n  \"xauusdBias\": \"BULLISH\" | \"BEARISH\" | \"NEUTRAL\" | \"WAIT\",\n  \"riskLevel\": \"LOW\" | \"MEDIUM\" | \"HIGH\" | \"EXTREME\",\n  \"keyEvents\": [\n    {\n      \"event\": \"event name\",\n      \"time\": \"time\",\n      \"expectedImpact\": \"description of expected market impact\",\n      \"tradingAdvice\": \"specific advice for this event\"\n    }\n  ],\n  \"morningBrief\": \"2-3 paragraph morning briefing for a gold/forex trader\",\n  \"warningZones\": [\"times to avoid trading or reduce position size\"],\n  \"opportunities\": [\"potential trading opportunities after news releases\"]\n}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.4,
+          "maxTokens": 2000
+        }
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000004",
+      "name": "AI Analyze Events",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.6,
+      "position": [660, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse AI analysis and prepare for messaging\nconst input = $input.first().json;\nconst eventData = $('Filter Todays Events').first().json;\nlet analysis;\n\ntry {\n  const content = input.message?.content || input.text || '';\n  const jsonMatch = content.match(/\\{[\\s\\S]*\\}/);\n  analysis = jsonMatch ? JSON.parse(jsonMatch[0]) : null;\n} catch(e) {\n  analysis = null;\n}\n\nif (!analysis) {\n  analysis = {\n    marketBias: 'NEUTRAL',\n    xauusdBias: 'NEUTRAL',\n    riskLevel: 'MEDIUM',\n    morningBrief: input.message?.content || 'Analysis unavailable',\n    keyEvents: [],\n    warningZones: [],\n    opportunities: []\n  };\n}\n\nconst biasEmoji = {\n  'BULLISH_USD': '💪🇺🇸',\n  'BEARISH_USD': '📉🇺🇸',\n  'NEUTRAL': '⚖️',\n  'HIGH_VOLATILITY': '🌊',\n  'BULLISH': '🟢📈',\n  'BEARISH': '🔴📉',\n  'WAIT': '⏳'\n};\n\nconst riskEmoji = {\n  'LOW': '🟢',\n  'MEDIUM': '🟡',\n  'HIGH': '🟠',\n  'EXTREME': '🔴'\n};\n\nreturn [{\n  json: {\n    ...analysis,\n    date: eventData.date,\n    highImpactCount: eventData.highImpactCount,\n    totalEvents: eventData.totalEvents,\n    biasEmoji: biasEmoji[analysis.marketBias] || '⚖️',\n    xauEmoji: biasEmoji[analysis.xauusdBias] || '⚖️',\n    riskEmoji: riskEmoji[analysis.riskLevel] || '🟡'\n  }\n}];"
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000005",
+      "name": "Format Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 400]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TRADER_TELEGRAM_CHAT_ID }}",
+        "text": "=📊 *Daily Market Intelligence Brief*\n📅 {{ $json.date }}\n\n━━━━━━━━━━━━━━━\n{{ $json.biasEmoji }} USD Bias: *{{ $json.marketBias }}*\n{{ $json.xauEmoji }} XAUUSD Bias: *{{ $json.xauusdBias }}*\n{{ $json.riskEmoji }} Risk Level: *{{ $json.riskLevel }}*\n━━━━━━━━━━━━━━━\n\n📰 *Events Today:* {{ $json.totalEvents }} total ({{ $json.highImpactCount }} high-impact)\n\n📝 *Morning Brief:*\n{{ $json.morningBrief }}\n\n⚠️ *Warning Zones (Avoid Trading):*\n{{ ($json.warningZones || []).map(w => '• ' + w).join('\\n') || 'None identified' }}\n\n💡 *Opportunities:*\n{{ ($json.opportunities || []).map(o => '• ' + o).join('\\n') || 'Wait for data releases' }}\n\n🎯 Trade smart. Protect your capital.",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000006",
+      "name": "Send Morning Brief",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1100, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-high-impact",
+              "leftValue": "={{ $('Filter Todays Events').first().json.hasHighImpact }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000007",
+      "name": "Has High Impact?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1320, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Schedule pre-news alerts based on event times\nconst events = $('Filter Todays Events').first().json.highImpactEvents;\nconst analysis = $input.first().json;\n\nreturn events.map((event, idx) => ({\n  json: {\n    eventTitle: event.title,\n    eventCountry: event.country,\n    eventTime: event.time,\n    forecast: event.forecast,\n    previous: event.previous,\n    tradingAdvice: analysis.keyEvents?.[idx]?.tradingAdvice || 'Reduce position size before this event',\n    alertIndex: idx + 1\n  }\n}));"
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000008",
+      "name": "Prepare Pre-News Alerts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1540, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TRADER_TELEGRAM_CHAT_ID }}",
+        "text": "=⚡ *PRE-NEWS ALERT #{{ $json.alertIndex }}*\n\n📰 {{ $json.eventTitle }}\n🌍 {{ $json.eventCountry }}\n🕐 Time: {{ $json.eventTime }}\n\n📊 Forecast: {{ $json.forecast }}\n📊 Previous: {{ $json.previous }}\n\n💡 Advice: {{ $json.tradingAdvice }}\n\n⚠️ Consider closing or reducing positions before this release!",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000009",
+      "name": "Send Pre-News Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1760, 300]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 18 * * 5"
+            }
+          ]
+        }
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000010",
+      "name": "Weekly Macro Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 750]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+        "options": {}
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000011",
+      "name": "Get Full Week Calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 750]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "model": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a senior macro analyst. Create a comprehensive weekly macro report for forex/gold traders.\n\nThis week's economic events:\n{{ JSON.stringify($json, null, 2) }}\n\nCreate a report covering:\n1. Key themes of the week\n2. USD strength/weakness assessment\n3. Gold (XAUUSD) weekly outlook\n4. Key data surprises and their implications\n5. Next week's key events to watch\n6. Recommended position sizing (conservative/moderate/aggressive)\n\nKeep it under 500 words. Use bullet points. Be specific and actionable."
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.4,
+          "maxTokens": 1500
+        }
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000012",
+      "name": "AI Weekly Macro Report",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.6,
+      "position": [440, 750]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TRADER_TELEGRAM_CHAT_ID }}",
+        "text": "=📊 *Weekly Macro Intelligence Report*\n📅 Week ending {{ new Date().toISOString().split('T')[0] }}\n\n━━━━━━━━━━━━━━━\n{{ $json.message.content }}\n━━━━━━━━━━━━━━━\n\n📌 Powered by AI Market Intelligence\n🎯 Have a great trading week ahead!",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000013",
+      "name": "Send Weekly Macro Report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [660, 750]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "={{ $env.TRADING_JOURNAL_SHEET_URL }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "MacroAnalysis"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "h1b2c3d4-0008-4000-8000-000000000014",
+      "name": "Log to Trading Journal",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1320, 500]
+    }
+  ],
+  "connections": {
+    "Daily Morning Trigger 6AM": {
+      "main": [
+        [
+          {
+            "node": "Pull Economic Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pull Economic Calendar": {
+      "main": [
+        [
+          {
+            "node": "Filter Todays Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Todays Events": {
+      "main": [
+        [
+          {
+            "node": "AI Analyze Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Analyze Events": {
+      "main": [
+        [
+          {
+            "node": "Format Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Analysis": {
+      "main": [
+        [
+          {
+            "node": "Send Morning Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Morning Brief": {
+      "main": [
+        [
+          {
+            "node": "Has High Impact?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has High Impact?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Pre-News Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log to Trading Journal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Pre-News Alerts": {
+      "main": [
+        [
+          {
+            "node": "Send Pre-News Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Pre-News Alert": {
+      "main": [
+        [
+          {
+            "node": "Log to Trading Journal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Macro Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Full Week Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Full Week Calendar": {
+      "main": [
+        [
+          {
+            "node": "AI Weekly Macro Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Weekly Macro Report": {
+      "main": [
+        [
+          {
+            "node": "Send Weekly Macro Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "1",
+  "meta": {
+    "instanceId": ""
+  },
+  "tags": [
+    {
+      "name": "Trading"
+    },
+    {
+      "name": "Market Intelligence"
+    },
+    {
+      "name": "AI"
+    },
+    {
+      "name": "XAUUSD"
+    }
+  ],
+  "pinData": {}
+}
